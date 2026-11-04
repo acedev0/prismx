@@ -1,0 +1,54 @@
+{
+  "name": "prismx",
+  "version": "3.0.0",
+  "description": "Self-hosted YouTube downloader and live recorder: any resolution, MP3 audio, playlists, bulk links into one ZIP, and automatic live-stream recording.",
+  "main": "src/server.js",
+  "license": "MIT",
+  "private": false,
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "setup": "node scripts/setup.js",
+    "check": "node --check src/server.js && node --check src/recorder.js && node --check src/ytdlp.js && node --check src/binaries.js && node --check public/app.js"
+  },
+  "keywords": [
+    "youtube",
+    "downloader",
+    "youtube-dl",
+    "yt-dlp",
+    "live-recorder",
+    "mp3",
+    "playlist-downloader",
+    "self-hosted",
+    "selfhosted",
+    "zip"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/acedev0/prismx.git"
+  },
+  "bugs": {
+    "url": "https://github.com/acedev0/prismx/issues"
+  },
+  "dependencies": {
+    "archiver": "^8.0.0",
+    "express": "^4.21.2"
+  },
+  "files": [
+    "src",
+    "public",
+    "scripts",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
+  "author": {
+    "name": "Ace",
+    "email": "Acedevmc@gmail.com",
+    "url": "https://github.com/acedev0"
+  },
+  "homepage": "https://github.com/acedev0/prismx#readme"
+}

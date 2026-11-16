@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PrismX — YouTube Downloader, MP3 &amp; Live Recorder</title>
+  <meta name="description" content="Self-hosted YouTube studio: download any video at any resolution, extract MP3, grab whole playlists, bulk-paste links into one ZIP, and record live streams." />
+  <meta name="theme-color" content="#070a12" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0a14'/%3E%3Cpath d='M32 12 16 50h32L32 12z' fill='none' stroke='white' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M13 31h8' stroke='%23ff4d6d' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M42 26l9-4M43 32h9M42 38l9 4' stroke='%234dc9ff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="aura" aria-hidden="true">
+    <span class="aura-blob aura-a"></span>
+    <span class="aura-blob aura-b"></span>
+    <span class="aura-blob aura-c"></span>
+  </div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#studio" data-nav="studio">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3.5 4.6 20h14.8L12 3.5z" opacity=".85"/>
+            <path d="M1.6 12.5h5.4" stroke-width="2"/>
+            <path d="M16.9 9.6 22.4 7" opacity=".9"/>
+            <path d="M17.2 12.5H22.4" opacity=".7"/>
+            <path d="M16.9 15.4 22.4 18" opacity=".5"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>PrismX</strong>
+          <em>studio</em>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <button class="nav-item is-active" data-nav="studio" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="M10 9l5 3-5 3z"/></svg>
+          <span>Studio</span>
+        </button>
+        <button class="nav-item" data-nav="bulk" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg>
+          <span>Bulk &amp; ZIP</span>
+        </button>
+        <button class="nav-item" data-nav="playlist" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11"/><path d="M4 12h11"/><path d="M4 17h7"/><circle cx="18" cy="16" r="3"/><path d="M21 16V8"/></svg>
+          <span>Playlist</span>
+        </button>
+        <button class="nav-item" data-nav="library" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 4.5v15"/></svg>
+          <span>Library</span>
+          <span class="nav-count" id="nav-count-library">0</span>
+        </button>
+        <button class="nav-item" data-nav="batches" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5"/><path d="M12 12v9"/><path d="M12 12L4 7.5"/></svg>
+          <span>Batches</span>
+          <span class="nav-count" id="nav-count-batches">0</span>
+        </button>
+        <button class="nav-item" data-nav="watchers" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/></svg>
+          <span>Auto-Watchers</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-card" id="engine-card">
+        <div class="engine-row">
+          <span class="dot" id="engine-ytdlp-dot"></span>
+          <span class="engine-label">yt-dlp</span>
+          <span class="engine-value" id="engine-ytdlp-value">checking…</span>
+        </div>
+        <div class="engine-row">
+          <span class="dot" id="engine-ffmpeg-dot"></span>
+          <span class="engine-label">ffmpeg</span>
+          <span class="engine-value" id="engine-ffmpeg-value">checking…</span>
+        </div>
+        <div class="engine-row engine-disk">
+          <span class="engine-label">free disk</span>
+          <span class="engine-value" id="engine-disk-value">—</span>
+        </div>
+        <button class="btn btn-quiet btn-block" type="button" id="btn-open-settings">Engine &amp; settings</button>
+      </div>
+
+      <p class="sidebar-foot">Self-hosted · MIT licensed</p>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn menu-toggle" id="btn-menu" type="button" aria-label="Toggle navigation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+        </button>
+        <div class="topbar-title">
+          <h1 id="page-title">Studio</h1>
+          <p id="page-subtitle">Paste a link — we detect live, video, short or playlist automatically.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="pill" id="pill-sync"><span class="dot"></span> connecting</span>
+          <span class="pill" id="pill-active"><span class="dot dot-live"></span> 0 active</span>
+          <button class="icon-btn" type="button" id="btn-top-settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 3h.1A2 2 0 1 1 13 3v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 9v.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1.9z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="views">
+        <!-- ============================ STUDIO ============================ -->
+        <section class="view is-active" data-view="studio">
+          <div class="hero">
+            <div class="hero-copy">
+              <span class="eyebrow"><span class="dot dot-live"></span> any quality · mp3 · playlists · live</span>
+              <h2>Anything on YouTube.<br /><span class="grad-text">Yours, in one click.</span></h2>
+              <p class="hero-sub">
+                Paste a video, short, live stream or playlist URL. PrismX detects the type,
+                lists every resolution, and downloads at full speed.
+              </p>
+            </div>
+            <div class="hero-stats">
+              <div class="hero-stat"><strong id="hero-stat-library">0</strong><span>files stored</span></div>
+              <div class="hero-stat"><strong id="hero-stat-bytes">0 B</strong><span>total size</span></div>
+              <div class="hero-stat"><strong id="hero-stat-batches">0</strong><span>batches</span></div>
+            </div>
+          </div>
+
+          <div class="card capture">
+            <form id="capture-form" novalidate>
+              <div class="url-field">
+                <span class="url-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
+                </span>
+                <input id="stream-url" type="url" autocomplete="off" spellcheck="false"
+                  placeholder="https://youtube.com/watch?v=…  ·  /shorts/…  ·  /live  ·  playlist?list=…" />
+                <span class="detect-chip" id="auto-detect-chip" hidden></span>
+                <button class="btn btn-ghost btn-inspect" type="button" id="btn-inspect">Inspect</button>
+              </div>
+
+              <div class="field-block">
+                <div class="field-head">
+                  <span class="field-label">Quality</span>
+                  <span class="field-hint" id="quality-hint">Auto-detected resolutions appear here</span>
+                </div>
+                <div class="quality-grid" id="quality-grid" role="radiogroup" aria-label="Quality"></div>
+              </div>
+
+              <div class="options-row">
+                <label class="input-wrap grow">
+                  <span>Custom file name</span>
+                  <input id="custom-title" type="text" maxlength="140" placeholder="Leave blank to use the video title" />
+                </label>
+                <label class="switch" id="wrap-from-start">
+                  <input type="checkbox" id="opt-from-start" />
+                  <span class="switch-track"></span>
+                  <span class="switch-text">Live from start<em>DVR rewind</em></span>
+                </label>
+                <label class="switch" id="wrap-wait-upcoming">
+                  <input type="checkbox" id="opt-wait-upcoming" checked />
+                  <span class="switch-track"></span>
+                  <span class="switch-text">Wait if upcoming<em>auto-start</em></span>
+                </label>
+              </div>
+
+              <div class="capture-actions">
+                <button class="btn btn-primary btn-lg" type="submit" id="btn-record">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M5 19h14"/></svg>
+                  <span id="btn-record-label">Download</span>
+                </button>
+                <button class="btn btn-ghost" type="button" id="btn-save-mp3">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+                  MP3 only
+                </button>
+                <p class="capture-note" id="capture-note">Nothing leaves your machine — everything is stored locally.</p>
+              </div>
+            </form>
+
+            <div class="inspect-preview" id="inspect-preview" hidden></div>
+            <div class="form-feedback" id="form-feedback" hidden></div>
+          </div>
+
+          <section class="active-section" id="active-section" hidden>
+            <div class="section-head">
+              <h3>In progress</h3>
+              <span class="muted" id="active-summary"></span>
+            </div>
+            <div class="active-grid" id="active-grid"></div>
+          </section>
+
+          <section class="quick-section">
+            <div class="section-head">
+              <h3>Jump back in</h3>
+              <button class="link-btn" type="button" data-nav="library">Open library →</button>
+            </div>
+            <div class="recent-grid" id="recent-grid"></div>
+          </section>
+        </section>
+

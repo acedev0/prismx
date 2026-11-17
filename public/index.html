@@ -192,3 +192,61 @@
           </section>
         </section>
 
+        <!-- ============================ BULK ============================ -->
+        <section class="view" data-view="bulk">
+          <div class="card capture">
+            <form id="bulk-form" novalidate>
+              <div class="field-block">
+                <div class="field-head">
+                  <span class="field-label">Paste links</span>
+                  <span class="badge" id="bulk-link-count">0 links</span>
+                </div>
+                <textarea id="bulk-urls" rows="7" spellcheck="false"
+                  placeholder="Paste as many YouTube links as you like — one per line, or separated by spaces / commas.&#10;&#10;https://www.youtube.com/watch?v=dQw4w9WgXcQ&#10;https://youtube.com/shorts/abc123&#10;https://www.youtube.com/playlist?list=PL1234567890"></textarea>
+                <div class="chips" id="bulk-chips"></div>
+                <div class="inline-actions">
+                  <button class="btn btn-quiet btn-sm" type="button" id="btn-bulk-clear">Clear</button>
+                  <button class="btn btn-quiet btn-sm" type="button" id="btn-bulk-paste">Paste from clipboard</button>
+                </div>
+              </div>
+
+              <div class="field-block">
+                <div class="field-head">
+                  <span class="field-label">Download everything as</span>
+                </div>
+                <div class="quality-grid" id="bulk-quality-grid" role="radiogroup" aria-label="Bulk quality"></div>
+              </div>
+
+              <div class="options-row">
+                <label class="input-wrap grow">
+                  <span>Batch name</span>
+                  <input id="bulk-title" type="text" maxlength="100" placeholder="e.g. Lectures — Semester 3" />
+                </label>
+                <label class="input-wrap">
+                  <span>Parallel downloads</span>
+                  <select id="bulk-concurrency">
+                    <option value="1">1 — safest</option>
+                    <option value="2" selected>2 — balanced</option>
+                    <option value="3">3 — fast</option>
+                    <option value="4">4 — fastest</option>
+                  </select>
+                </label>
+                <label class="switch">
+                  <input type="checkbox" id="bulk-zip" checked />
+                  <span class="switch-track"></span>
+                  <span class="switch-text">Bundle into ZIP<em>one download</em></span>
+                </label>
+              </div>
+
+              <div class="capture-actions">
+                <button class="btn btn-primary btn-lg" type="submit" id="btn-bulk-start">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg>
+                  Download all
+                </button>
+                <p class="capture-note">Playlist links expand automatically into every video they contain.</p>
+              </div>
+            </form>
+            <div class="form-feedback" id="bulk-feedback" hidden></div>
+          </div>
+        </section>
+

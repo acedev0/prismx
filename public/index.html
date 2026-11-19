@@ -374,3 +374,66 @@
 
   <div class="scrim" id="scrim" hidden></div>
 
+  <!-- Player -->
+  <div class="modal" id="player-modal" role="dialog" aria-modal="true" hidden>
+    <div class="modal-card modal-player">
+      <header class="modal-head">
+        <div>
+          <span class="badge" id="player-badge">media</span>
+          <h3 id="player-title">Playback</h3>
+        </div>
+        <div class="modal-head-actions">
+          <a class="btn btn-quiet btn-sm" id="player-download" href="#" download>Download</a>
+          <button class="icon-btn" type="button" data-close="player-modal" aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="player-stage">
+        <video id="video-player" controls playsinline preload="metadata" hidden></video>
+        <div class="audio-stage" id="audio-stage" hidden>
+          <div class="audio-disc" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </div>
+          <p class="muted" id="audio-subtitle">Audio only</p>
+          <audio id="audio-player" controls preload="metadata"></audio>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs -->
+  <div class="modal" id="logs-modal" role="dialog" aria-modal="true" hidden>
+    <div class="modal-card modal-logs">
+      <header class="modal-head">
+        <div>
+          <span class="badge">yt-dlp output</span>
+          <h3 id="logs-title">Capture logs</h3>
+        </div>
+        <div class="modal-head-actions">
+          <button class="btn btn-quiet btn-sm" type="button" id="btn-refresh-logs">Refresh</button>
+          <button class="icon-btn" type="button" data-close="logs-modal" aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+      <pre class="logs-output" id="logs-output">Loading…</pre>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div class="modal" id="settings-modal" role="dialog" aria-modal="true" hidden>
+    <div class="modal-card modal-settings">
+      <header class="modal-head">
+        <div>
+          <span class="badge badge-violet">setup</span>
+          <h3>Engine &amp; settings</h3>
+        </div>
+        <div class="modal-head-actions">
+          <button class="icon-btn" type="button" data-close="settings-modal" aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="settings-body">

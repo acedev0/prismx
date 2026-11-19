@@ -250,3 +250,127 @@
           </div>
         </section>
 
+        <!-- ============================ PLAYLIST ============================ -->
+        <section class="view" data-view="playlist">
+          <div class="card capture">
+            <form id="playlist-form" class="url-field" novalidate>
+              <span class="url-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 7h11"/><path d="M4 12h11"/><path d="M4 17h7"/><circle cx="18" cy="16" r="3"/><path d="M21 16V8"/></svg>
+              </span>
+              <input id="playlist-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/playlist?list=…" />
+              <button class="btn btn-primary" type="submit" id="btn-load-playlist">Load playlist</button>
+            </form>
+            <div class="form-feedback" id="playlist-feedback" hidden></div>
+          </div>
+
+          <div id="playlist-browser" hidden>
+            <div class="card playlist-head">
+              <div class="playlist-id">
+                <img id="pl-thumb" alt="" hidden />
+                <div>
+                  <span class="badge badge-violet" id="pl-count">playlist</span>
+                  <h3 id="pl-title">Playlist</h3>
+                  <p class="muted" id="pl-meta"></p>
+                </div>
+              </div>
+              <div class="playlist-tools">
+                <label class="search-inline">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                  <input id="pl-filter" type="search" placeholder="Filter videos…" />
+                </label>
+                <button class="btn btn-quiet btn-sm" type="button" id="btn-pl-all">Select all</button>
+                <button class="btn btn-quiet btn-sm" type="button" id="btn-pl-none">Clear</button>
+              </div>
+            </div>
+
+            <div class="playlist-list" id="playlist-entries"></div>
+
+            <div class="sticky-bar">
+              <span class="sticky-count" id="pl-selected-label">0 selected</span>
+              <div class="sticky-controls">
+                <div class="quality-grid quality-grid-compact" id="pl-quality-grid"></div>
+                <label class="switch switch-compact">
+                  <input type="checkbox" id="pl-zip" checked />
+                  <span class="switch-track"></span>
+                  <span class="switch-text">ZIP</span>
+                </label>
+                <button class="btn btn-primary" type="button" id="btn-pl-download">Download 0</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ LIBRARY ============================ -->
+        <section class="view" data-view="library">
+          <div class="library-toolbar">
+            <label class="search-inline grow">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input id="library-search" type="search" placeholder="Search title, channel or file name…" />
+            </label>
+            <div class="filter-row" id="library-filters">
+              <button class="chip is-active" type="button" data-filter="all">All</button>
+              <button class="chip" type="button" data-filter="active">Active</button>
+              <button class="chip" type="button" data-filter="live">Live</button>
+              <button class="chip" type="button" data-filter="video">Videos</button>
+              <button class="chip" type="button" data-filter="short">Shorts</button>
+              <button class="chip" type="button" data-filter="audio">MP3</button>
+            </div>
+          </div>
+
+          <div id="recordings-grid" class="media-grid"></div>
+
+          <div class="sticky-bar" id="selection-bar" hidden>
+            <span class="sticky-count"><strong id="selection-count">0</strong> selected</span>
+            <div class="sticky-controls">
+              <button class="btn btn-quiet btn-sm" type="button" id="btn-select-completed">Select completed</button>
+              <button class="btn btn-accent btn-sm" type="button" id="btn-zip-selected">Download ZIP</button>
+              <button class="btn btn-danger-ghost btn-sm" type="button" id="btn-delete-selected">Delete</button>
+              <button class="btn btn-quiet btn-sm" type="button" id="btn-clear-selection">Cancel</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ BATCHES ============================ -->
+        <section class="view" data-view="batches">
+          <div id="batches-list" class="batch-list"></div>
+        </section>
+
+        <!-- ============================ WATCHERS ============================ -->
+        <section class="view" data-view="watchers">
+          <div class="card capture">
+            <form id="watcher-form" class="options-row watcher-form" novalidate>
+              <label class="input-wrap grow">
+                <span>Channel live URL</span>
+                <input id="watcher-url" type="url" placeholder="https://www.youtube.com/@NASA/live" />
+              </label>
+              <label class="input-wrap">
+                <span>Label</span>
+                <input id="watcher-label" type="text" maxlength="80" placeholder="optional" />
+              </label>
+              <label class="input-wrap">
+                <span>Quality</span>
+                <select id="watcher-quality">
+                  <option value="best">Best</option>
+                  <option value="2160">4K</option>
+                  <option value="1080">1080p</option>
+                  <option value="720" selected>720p</option>
+                  <option value="480">480p</option>
+                  <option value="mp3">MP3</option>
+                </select>
+              </label>
+              <label class="input-wrap input-narrow">
+                <span>Poll (s)</span>
+                <input id="watcher-interval" type="number" min="15" max="3600" value="45" />
+              </label>
+              <button class="btn btn-primary" type="submit">Add watcher</button>
+            </form>
+            <div class="form-feedback" id="watcher-feedback" hidden></div>
+          </div>
+          <div id="watchers-list" class="watcher-list"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="scrim" id="scrim" hidden></div>
+

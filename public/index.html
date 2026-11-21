@@ -437,3 +437,69 @@
       </header>
 
       <div class="settings-body">
+        <section class="settings-block">
+          <h4>Media engine</h4>
+          <div class="engine-grid">
+            <div class="engine-tile">
+              <div class="engine-tile-head"><span class="dot" id="set-ytdlp-dot"></span> yt-dlp</div>
+              <strong id="set-ytdlp-version">checking…</strong>
+              <code id="set-ytdlp-path">—</code>
+            </div>
+            <div class="engine-tile">
+              <div class="engine-tile-head"><span class="dot" id="set-ffmpeg-dot"></span> ffmpeg</div>
+              <strong id="set-ffmpeg-version">checking…</strong>
+              <code id="set-ffmpeg-path">—</code>
+            </div>
+          </div>
+          <div class="settings-row">
+            <p class="muted" id="engine-note">
+              PrismX downloads portable binaries into <code>./bin</code> on first run, so there is nothing to install by hand.
+            </p>
+            <button class="btn btn-primary btn-sm" type="button" id="btn-install-binaries">Install / repair</button>
+          </div>
+        </section>
+
+        <section class="settings-block">
+          <h4>YouTube cookies <span class="muted">— for age-restricted or datacenter IPs</span></h4>
+          <textarea id="cookies-input" class="mono-input" rows="5" placeholder="Paste Netscape cookies.txt content here…"></textarea>
+          <div class="settings-row">
+            <input type="file" id="cookies-file" accept=".txt" class="file-input" />
+            <div class="row-actions">
+              <button class="btn btn-quiet btn-sm" type="button" id="btn-clear-cookies">Remove</button>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-save-cookies">Save cookies</button>
+            </div>
+          </div>
+          <p class="muted small" id="cookies-status">No cookies configured.</p>
+        </section>
+
+        <section class="settings-block">
+          <h4>Upload recordings to YouTube <span class="muted">— optional</span></h4>
+          <p class="muted small" id="oauth-status">Not connected. Add a Google OAuth client secret to enable private uploads.</p>
+          <div class="settings-row">
+            <input type="text" id="oauth-code" placeholder="Paste the redirected URL or the authorization code" />
+            <div class="row-actions">
+              <button class="btn btn-quiet btn-sm" type="button" id="btn-oauth-link">Get link</button>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-oauth-exchange">Connect</button>
+              <button class="btn btn-danger-ghost btn-sm" type="button" id="btn-oauth-disconnect">Disconnect</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-block">
+          <h4>This server</h4>
+          <dl class="kv">
+            <div><dt>Address</dt><dd id="set-address">—</dd></div>
+            <div><dt>Uptime</dt><dd id="set-uptime">—</dd></div>
+            <div><dt>Active jobs</dt><dd id="set-active">0</dd></div>
+            <div><dt>Storage used</dt><dd id="set-storage">—</dd></div>
+          </dl>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

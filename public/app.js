@@ -478,3 +478,503 @@
     if (!chip) return;
     if (!kind) {
       chip.hidden = true;
+      chip.textContent = "";
+      return;
+    }
+    const map = {
+      live: ["LIVE", "chip-live"],
+      upcoming: ["UPCOMING", "chip-upcoming"],
+      short: ["SHORT", "chip-short"],
+      video: ["VIDEO", "chip-video"],
+      playlist: ["PLAYLIST", "chip-playlist"],
+      loading: ["CHECKING", "chip-loading"],
+    };
+    const [text, cls] = map[kind] || map.video;
+    chip.hidden = false;
+    chip.className = `detect-chip ${cls}`;
+    chip.textContent = text;
+  }
+
+  function renderInspectPreview(info) {
+    const host = $("#inspect-preview");
+    if (!host) return;
+    if (!info) {
+      host.hidden = true;
+      host.innerHTML = "";
+      return;
+    }
+    host.hidden = false;
+
+    if (info.mediaKind === "playlist") {
+      host.innerHTML = `
+        ${info.thumbnail ? `<img class="inspect-thumb" src="${escapeHtml(info.thumbnail)}" alt="" />` : ""}
+        <div class="inspect-body">
+          <div class="inspect-badges">
+            <span class="badge badge-violet">playlist</span>
+            <span>${escapeHtml(info.itemCount || 0)} videos</span>
+            <span>·</span>
+            <span>${escapeHtml(info.channel || "YouTube")}</span>
+          </div>
+          <h3>${escapeHtml(info.title || "Playlist")}</h3>
+          <div class="inspect-actions">
+            <button class="btn btn-primary btn-sm" type="button" id="btn-open-playlist">Choose videos</button>
+            <button class="btn btn-quiet btn-sm" type="button" id="btn-playlist-bulk">Download all as ZIP</button>
+          </div>
+        </div>`;
+      $("#btn-open-playlist")?.addEventListener("click", () => {
+        setView("playlist");
+        $("#playlist-url").value = info.url || $("#stream-url").value;
+        renderPlaylist(info);
+      });
+      $("#btn-playlist-bulk")?.addEventListener("click", () => {
+        setView("bulk");
+        $("#bulk-urls").value = info.url || $("#stream-url").value;
+        syncBulkChips();
+      });
+      return;
+    }
+
+    const kind = info.mediaKind || "video";
+    const badgeMap = {
+      live: ["live now", "chip-live"],
+      upcoming: ["upcoming", "chip-upcoming"],
+      short: ["short", "chip-short"],
+      video: [info.wasLive ? "past stream" : "video", "chip-video"],
+    };
+    const [badgeText, badgeCls] = badgeMap[kind] || badgeMap.video;
+    const bits = [];
+    if (info.channel) bits.push(escapeHtml(info.channel));
+    if (info.concurrentViewers != null) bits.push(`${Number(info.concurrentViewers).toLocaleString()} watching`);
+    if (info.duration) bits.push(fmtDuration(info.duration));
+    if (info.width && info.height) bits.push(`${info.width}×${info.height}`);
+
+    host.innerHTML = `
+      ${info.thumbnail ? `<img class="inspect-thumb" src="${escapeHtml(info.thumbnail)}" alt="" />` : ""}
+      <div class="inspect-body">
+        <div class="inspect-badges">
+          <span class="detect-chip ${badgeCls}" style="animation:none">${badgeText}</span>
+          ${bits.map((b) => `<span>${b}</span>`).join("<span>·</span>")}
+        </div>
+        <h3>${escapeHtml(info.title || "Untitled")}</h3>
+        <div class="inspect-actions">
+          ${
+            info.playlistUrl
+              ? `<button class="btn btn-quiet btn-sm" type="button" id="btn-parent-playlist">Part of a playlist →</button>`
+              : ""
+          }
+        </div>
+      </div>`;
+
+    $("#btn-parent-playlist")?.addEventListener("click", () => {
+      setView("playlist");
+      $("#playlist-url").value = info.playlistUrl;
+      loadPlaylist(info.playlistUrl);
+    });
+  }
+
+  let inspectTimer = null;
+  let inspectSeq = 0;
+
+  async function inspect(url, { silent = false } = {}) {
+    if (!url) return;
+    const seq = ++inspectSeq;
+    state.inspecting = true;
+    setDetectChip("loading");
+    try {
+      const data = await api("/api/inspect", {
+        method: "POST",
+        body: JSON.stringify({ url }),
+      });
+      if (seq !== inspectSeq) return null;
+      state.inspected = data.info;
+      setDetectChip(data.info.mediaKind);
+      renderInspectPreview(data.info);
+      renderStudioQualities();
+      updateCaptureButton();
+      toggleLiveOnlyOptions(data.info);
+      if (!silent) toast("Inspected — pick a quality and download.", "success");
+      return data.info;
+    } catch (err) {
+      if (seq !== inspectSeq) return null;
+      state.inspected = null;
+      setDetectChip(null);
+      renderInspectPreview(null);
+      renderStudioQualities();
+      if (!silent) feedback($("#form-feedback"), err.message);
+      return null;
+    } finally {
+      if (seq === inspectSeq) state.inspecting = false;
+    }
+  }
+
+  function toggleLiveOnlyOptions(info) {
+    const isLive = info && ["live", "upcoming"].includes(info.mediaKind);
+    $("#wrap-from-start")?.classList.toggle("is-dimmed", !isLive);
+    $("#wrap-wait-upcoming")?.classList.toggle("is-dimmed", !isLive);
+  }
+
+  async function startCapture({ qualityOverride = null } = {}) {
+    const url = $("#stream-url").value.trim();
+    const out = $("#form-feedback");
+    feedback(out, "");
+    if (!url) {
+      feedback(out, "Paste a YouTube URL first.");
+      return;
+    }
+
+    const kind = state.inspected?.mediaKind || detectKindFromUrl(url);
+    if (kind === "playlist") {
+      setView("playlist");
+      $("#playlist-url").value = url;
+      loadPlaylist(url);
+      return;
+    }
+
+    const quality = qualityOverride || state.studioQuality;
+    const btn = $("#btn-record");
+    const label = $("#btn-record-label");
+    const previous = label.textContent;
+    btn.disabled = true;
+    label.textContent = "Starting…";
+
+    try {
+      const data = await api("/api/recordings", {
+        method: "POST",
+        body: JSON.stringify({
+          url,
+          quality,
+          customTitle: $("#custom-title").value.trim() || null,
+          liveFromStart: $("#opt-from-start").checked,
+          waitIfUpcoming: $("#opt-wait-upcoming").checked,
+        }),
+      });
+      if (!state.recordings.some((r) => r.id === data.recording.id)) {
+        state.recordings.unshift(data.recording);
+      }
+      toast(
+        data.recording.mediaKind === "live"
+          ? "Recording started — it will finalize when you stop it."
+          : `Download started: ${data.recording.title}`,
+        "success"
+      );
+      $("#stream-url").value = "";
+      $("#custom-title").value = "";
+      state.inspected = null;
+      setDetectChip(null);
+      renderInspectPreview(null);
+      renderStudioQualities();
+      renderActive();
+      renderRecent();
+      refreshHealth();
+    } catch (err) {
+      feedback(out, err.message);
+    } finally {
+      btn.disabled = false;
+      label.textContent = previous;
+      updateCaptureButton();
+    }
+  }
+
+  function renderActive() {
+    const section = $("#active-section");
+    const grid = $("#active-grid");
+    if (!section || !grid) return;
+    const active = state.recordings.filter((r) => isActiveStatus(r.status));
+    section.hidden = active.length === 0;
+    $("#active-summary").textContent = `${active.length} job${active.length === 1 ? "" : "s"} running`;
+    grid.innerHTML = active
+      .map((rec) => {
+        const determinate = rec.status === "downloading" && typeof rec.progress === "number";
+        return `
+          <article class="active-card" data-id="${escapeHtml(rec.id)}">
+            <div class="active-head">
+              <span class="dot dot-live"></span>
+              <span class="active-title" title="${escapeHtml(rec.title)}">${escapeHtml(rec.title)}</span>
+              <span class="active-status">${escapeHtml(statusLabel(rec))}</span>
+            </div>
+            <div class="progress${determinate ? "" : " is-indeterminate"}">
+              <div class="progress-fill" style="width:${determinate ? rec.progress : 35}%"></div>
+            </div>
+            <div class="active-meta">
+              <span>${escapeHtml(rec.channel || "")}</span>
+              <span>${fmtBytes(rec.fileSize)}</span>
+              <span>${fmtDuration(rec.durationSec)}</span>
+              ${rec.speed ? `<span>${escapeHtml(rec.speed)}</span>` : ""}
+              ${rec.eta ? `<span>ETA ${escapeHtml(rec.eta)}</span>` : ""}
+            </div>
+            <div class="media-actions">
+              ${
+                ["stopping", "finalizing"].includes(rec.status)
+                  ? ""
+                  : `<button class="btn btn-quiet btn-sm" data-action="stop" data-id="${escapeHtml(rec.id)}">
+                       ${rec.mediaKind === "live" || rec.mediaKind === "upcoming" ? "Stop &amp; save" : "Cancel"}
+                     </button>`
+              }
+              <button class="btn btn-quiet btn-sm" data-action="logs" data-id="${escapeHtml(rec.id)}">Logs</button>
+            </div>
+          </article>`;
+      })
+      .join("");
+  }
+
+  function renderRecent() {
+    const grid = $("#recent-grid");
+    if (!grid) return;
+    const recent = state.recordings.filter((r) => r.status === "completed").slice(0, 6);
+    if (recent.length === 0) {
+      grid.innerHTML = `<div class="empty-card">Nothing downloaded yet. Paste a link above to get started.</div>`;
+      return;
+    }
+    grid.innerHTML = recent
+      .map(
+        (rec) => `
+        <button class="recent-card" type="button" data-play="${escapeHtml(rec.id)}">
+          ${rec.thumbnail ? `<img src="${escapeHtml(rec.thumbnail)}" alt="" loading="lazy" />` : `<span style="width:74px;flex:none"></span>`}
+          <span class="recent-info">
+            <strong title="${escapeHtml(rec.title)}">${escapeHtml(rec.title)}</strong>
+            <span>${escapeHtml(rec.channel || "")}</span>
+            <span>${fmtDuration(rec.durationSec)} · ${fmtBytes(rec.fileSize)}</span>
+          </span>
+        </button>`
+      )
+      .join("");
+  }
+
+  /* ----------------------------- library ------------------------------- */
+
+  function matchesFilter(rec) {
+    switch (state.filter) {
+      case "active":
+        return isActiveStatus(rec.status);
+      case "live":
+        return rec.mediaKind === "live" || rec.mediaKind === "upcoming";
+      case "video":
+        return rec.mediaKind === "video";
+      case "short":
+        return rec.mediaKind === "short";
+      case "audio":
+        return rec.quality === "mp3" || rec.quality === "audio";
+      default:
+        return true;
+    }
+  }
+
+  function videoIdOf(rec) {
+    if (rec.videoId) return rec.videoId;
+    try {
+      const url = new URL(rec.url || "");
+      if (url.hostname.includes("youtu.be")) return url.pathname.slice(1);
+      return url.searchParams.get("v");
+    } catch {
+      return null;
+    }
+  }
+
+  function renderLibrary() {
+    const grid = $("#recordings-grid");
+    if (!grid) return;
+    const q = state.query.trim().toLowerCase();
+    const list = state.recordings.filter((rec) => {
+      if (!matchesFilter(rec)) return false;
+      if (!q) return true;
+      return `${rec.title || ""} ${rec.channel || ""} ${rec.filename || ""}`
+        .toLowerCase()
+        .includes(q);
+    });
+
+    list.sort((a, b) => {
+      const activeDiff = Number(isActiveStatus(b.status)) - Number(isActiveStatus(a.status));
+      if (activeDiff) return activeDiff;
+      return new Date(b.startedAt || 0) - new Date(a.startedAt || 0);
+    });
+
+    const completed = state.recordings.filter((r) => r.status === "completed" && r.filename);
+    const filteredIds = new Set(completed.map((r) => r.id));
+    for (const id of Array.from(state.selected)) {
+      if (!filteredIds.has(id)) state.selected.delete(id);
+    }
+
+    if (list.length === 0) {
+      grid.innerHTML = `<div class="empty-card">${
+        state.recordings.length === 0
+          ? "Your library is empty. Download something from the Studio tab."
+          : "No items match this filter."
+      }</div>`;
+      updateSelectionBar();
+      return;
+    }
+
+    grid.innerHTML = list
+      .map((rec) => {
+        const active = isActiveStatus(rec.status);
+        const isLiveKind = rec.mediaKind === "live" || rec.mediaKind === "upcoming";
+        const isAudio = rec.quality === "mp3" || rec.quality === "audio";
+
+        let kind = "video";
+        if (isLiveKind) kind = "live";
+        else if (rec.mediaKind === "short") kind = "short";
+        else if (isAudio) kind = "audio";
+        const kindText = isAudio
+          ? rec.quality === "mp3"
+            ? "MP3"
+            : "M4A"
+          : kind.toUpperCase();
+
+        const thumb = rec.thumbnail
+          ? `<img src="${escapeHtml(rec.thumbnail)}" alt="" loading="lazy" />`
+          : `<span class="thumb-fallback">${PLAY_ICON}</span>`;
+
+        const formatLabel =
+          rec.quality === "mp3"
+            ? "MP3"
+            : rec.quality === "audio"
+            ? "M4A"
+            : rec.height
+            ? `${rec.height}p`
+            : String(rec.quality || "").toUpperCase();
+
+        const canPlay = rec.status === "completed" && rec.filename;
+        const checked = state.selected.has(rec.id);
+        const determinate = rec.status === "downloading" && typeof rec.progress === "number";
+
+        return `
+          <article class="media-card${checked ? " is-selected" : ""}" data-id="${escapeHtml(rec.id)}">
+            <label class="select-box" title="Select for ZIP">
+              <input type="checkbox" data-select-id="${escapeHtml(rec.id)}"
+                ${canPlay ? "" : "disabled"} ${checked ? "checked" : ""} />
+            </label>
+            <button class="media-thumb" type="button" ${canPlay ? `data-play="${escapeHtml(rec.id)}"` : 'tabindex="-1"'}>
+              ${thumb}
+              <span class="kind-badge kind-${kind}">${kindText}</span>
+              ${rec.durationSec ? `<span class="dur-tag">${fmtDuration(rec.durationSec)}</span>` : ""}
+              ${canPlay ? `<span class="thumb-play"><span>${PLAY_ICON}</span></span>` : ""}
+            </button>
+            <div class="media-body">
+              <div class="media-top">
+                <span class="status-badge status-${escapeHtml(rec.status)}">${escapeHtml(statusLabel(rec))}</span>
+                <h4 class="media-title" title="${escapeHtml(rec.title)}">${escapeHtml(rec.title)}</h4>
+              </div>
+              <p class="media-channel">${escapeHtml(rec.channel || "Unknown channel")}</p>
+              <div class="meta-row">
+                <span class="meta-tag">${escapeHtml(formatLabel)}</span>
+                <span class="meta-tag">${fmtBytes(rec.fileSize)}</span>
+                ${rec.speed ? `<span class="meta-tag">${escapeHtml(rec.speed)}</span>` : ""}
+                <span class="meta-tag">${relTime(rec.startedAt)}</span>
+              </div>
+              ${
+                active
+                  ? `<div class="progress${determinate ? "" : " is-indeterminate"}">
+                       <div class="progress-fill" style="width:${determinate ? rec.progress : 35}%"></div>
+                     </div>`
+                  : ""
+              }
+              ${rec.error ? `<p class="error-note">${escapeHtml(rec.error)}</p>` : ""}
+              ${rec.uploadError ? `<p class="error-note">Upload: ${escapeHtml(rec.uploadError)}</p>` : ""}
+              <div class="media-actions">
+                ${
+                  active && !["stopping", "finalizing"].includes(rec.status)
+                    ? `<button class="btn btn-quiet btn-sm" data-action="stop" data-id="${escapeHtml(rec.id)}">
+                         ${isLiveKind ? "Stop &amp; save" : "Cancel"}
+                       </button>`
+                    : ""
+                }
+                ${
+                  canPlay
+                    ? `<a class="btn btn-quiet btn-sm" href="/api/recordings/${encodeURIComponent(rec.id)}/download" download>Save</a>`
+                    : ""
+                }
+                ${
+                  rec.status === "completed" && rec.uploadStatus === "uploading"
+                    ? `<span class="status-badge status-finalizing">upload ${rec.uploadProgress || 0}%</span>`
+                    : ""
+                }
+                ${
+                  rec.status === "completed" && rec.uploadStatus === "uploaded" && rec.youtubeUrl
+                    ? `<a class="btn btn-quiet btn-sm" href="${escapeHtml(rec.youtubeUrl)}" target="_blank" rel="noopener">YouTube ↗</a>`
+                    : ""
+                }
+                ${
+                  canPlay && !rec.uploadStatus
+                    ? `<button class="btn btn-quiet btn-sm" data-action="upload" data-id="${escapeHtml(rec.id)}">Upload</button>`
+                    : ""
+                }
+                <button class="btn btn-quiet btn-sm" data-action="logs" data-id="${escapeHtml(rec.id)}">Logs</button>
+                <button class="btn btn-danger-ghost btn-sm" data-action="delete" data-id="${escapeHtml(rec.id)}">Delete</button>
+              </div>
+            </div>
+          </article>`;
+      })
+      .join("");
+
+    updateSelectionBar();
+  }
+
+  function updateSelectionBar() {
+    const bar = $("#selection-bar");
+    if (!bar) return;
+    const show = state.view === "library" && state.selected.size > 0;
+    bar.hidden = !show;
+    if (show) $("#selection-count").textContent = String(state.selected.size);
+  }
+
+  function openPlayer(id) {
+    const rec = state.recordings.find((r) => r.id === id);
+    if (!rec || rec.status !== "completed") return;
+    const src = `/api/recordings/${encodeURIComponent(rec.id)}/stream`;
+    $("#player-title").textContent = rec.title || "Playback";
+    $("#player-badge").textContent =
+      rec.quality === "mp3" ? "MP3" : rec.quality === "audio" ? "M4A" : rec.height ? `${rec.height}p` : "video";
+    const download = $("#player-download");
+    download.href = `/api/recordings/${encodeURIComponent(rec.id)}/download`;
+    download.setAttribute("download", rec.filename || "media");
+
+    const isAudio = rec.quality === "mp3" || rec.quality === "audio" || !rec.height;
+    const video = $("#video-player");
+    const audio = $("#audio-player");
+    if (isAudio) {
+      video.hidden = true;
+      $("#audio-stage").hidden = false;
+      $("#audio-subtitle").textContent = `${rec.channel || "Audio"} · ${fmtBytes(rec.fileSize)}`;
+      audio.src = src;
+      openModal("player-modal");
+      audio.play().catch(() => {});
+    } else {
+      $("#audio-stage").hidden = true;
+      video.hidden = false;
+      video.src = src;
+      openModal("player-modal");
+      video.play().catch(() => {});
+    }
+  }
+
+  async function openLogs(id) {
+    const rec = state.recordings.find((r) => r.id === id);
+    state.activeLogId = id;
+    $("#logs-title").textContent = rec?.title || "Capture logs";
+    $("#logs-output").textContent = "Loading…";
+    openModal("logs-modal");
+    await loadLogs(id);
+  }
+
+  async function loadLogs(id) {
+    try {
+      const data = await api(`/api/recordings/${encodeURIComponent(id)}/logs`);
+      const out = $("#logs-output");
+      out.textContent = (data.lines || []).join("\n") || "No logs yet.";
+      out.scrollTop = out.scrollHeight;
+    } catch (err) {
+      $("#logs-output").textContent = err.message;
+    }
+  }
+
+  async function deleteRecording(id) {
+    const rec = state.recordings.find((r) => r.id === id);
+    const label = rec?.title ? `"${rec.title}"` : "this item";
+    if (!confirm(`Delete ${label} and its file from disk? This cannot be undone.`)) return;
+    try {
+      await api(`/api/recordings/${encodeURIComponent(id)}`, { method: "DELETE" });
+      state.recordings = state.recordings.filter((r) => r.id !== id);
+      state.selected.delete(id);
+      renderCurrent();
+      refreshHealth();
+      toast("Deleted.", "success");

@@ -978,3 +978,443 @@
       renderCurrent();
       refreshHealth();
       toast("Deleted.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function stopRecording(id) {
+    try {
+      await api(`/api/recordings/${encodeURIComponent(id)}/stop`, { method: "POST" });
+      toast("Stopping — the file will be finalized.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function uploadRecording(id) {
+    try {
+      await api(`/api/recordings/${encodeURIComponent(id)}/upload`, {
+        method: "POST",
+        body: JSON.stringify({ privacyStatus: "private" }),
+      });
+      toast("Upload queued as a private video.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function zipSelected() {
+    const ids = Array.from(state.selected);
+    if (ids.length === 0) return;
+    const btn = $("#btn-zip-selected");
+    btn.disabled = true;
+    const previous = btn.textContent;
+    btn.textContent = "Building ZIP…";
+    try {
+      const res = await fetch("/api/recordings/zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "ZIP build failed");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `prismx_${ids.length}_items.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      toast(`ZIP with ${ids.length} files downloaded.`, "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = previous;
+    }
+  }
+
+  /* ------------------------------- bulk -------------------------------- */
+
+  const LINK_RE = /https?:\/\/[^\s,;"'<>]+/gi;
+
+  function extractLinks(text) {
+    const matches = String(text || "").match(LINK_RE) || [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of matches) {
+      try {
+        const url = new URL(raw.trim());
+        if (!/youtube\.com$|youtu\.be$|youtube-nocookie\.com$/i.test(url.hostname.replace(/^www\.|^m\.|^music\./, ""))) {
+          continue;
+        }
+        const normalized = url.toString();
+        if (!seen.has(normalized)) {
+          seen.add(normalized);
+          out.push(normalized);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return out;
+  }
+
+  function shortLinkLabel(url) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.searchParams.get("list")) return `playlist · ${parsed.searchParams.get("list").slice(0, 12)}`;
+      const id = parsed.searchParams.get("v") || parsed.pathname.split("/").filter(Boolean).pop();
+      if (/shorts/.test(parsed.pathname)) return `short · ${id}`;
+      return id ? `video · ${id}` : url;
+    } catch {
+      return url;
+    }
+  }
+
+  function syncBulkChips() {
+    const urls = extractLinks($("#bulk-urls").value);
+    $("#bulk-link-count").textContent = `${urls.length} link${urls.length === 1 ? "" : "s"}`;
+    const chips = $("#bulk-chips");
+    chips.innerHTML = urls
+      .map(
+        (url, idx) => `
+        <span class="chip" title="${escapeHtml(url)}">
+          <span class="chip-text">${idx + 1}. ${escapeHtml(shortLinkLabel(url))}</span>
+          <button class="chip-x" type="button" data-remove-link="${escapeHtml(url)}" aria-label="Remove">×</button>
+        </span>`
+      )
+      .join("");
+    return urls;
+  }
+
+  function removeBulkLink(url) {
+    const textarea = $("#bulk-urls");
+    textarea.value = textarea.value
+      .split(/\s+/)
+      .filter((token) => token !== url)
+      .join("\n");
+    syncBulkChips();
+  }
+
+  async function startBulk() {
+    const out = $("#bulk-feedback");
+    feedback(out, "");
+    const urls = extractLinks($("#bulk-urls").value);
+    if (urls.length === 0) {
+      feedback(out, "Paste at least one YouTube link.");
+      return;
+    }
+    const btn = $("#btn-bulk-start");
+    btn.disabled = true;
+    const previous = btn.textContent;
+    btn.textContent = "Queuing…";
+    try {
+      const data = await api("/api/batches", {
+        method: "POST",
+        body: JSON.stringify({
+          urls,
+          title: $("#bulk-title").value.trim(),
+          quality: state.bulkQuality,
+          concurrency: Number($("#bulk-concurrency").value || 2),
+          createZip: $("#bulk-zip").checked,
+        }),
+      });
+      if (!state.batches.some((b) => b.id === data.batch.id)) state.batches.unshift(data.batch);
+      $("#bulk-urls").value = "";
+      $("#bulk-title").value = "";
+      syncBulkChips();
+      toast(`Batch started — ${data.batch.totalCount} item(s) queued.`, "success");
+      setView("batches");
+      renderBatches();
+      refreshHealth();
+    } catch (err) {
+      feedback(out, err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = previous;
+    }
+  }
+
+  /* ----------------------------- playlist ------------------------------ */
+
+  function renderPlaylist(info) {
+    state.playlist = info;
+    $("#playlist-browser").hidden = false;
+    $("#pl-title").textContent = info.title || "Playlist";
+    $("#pl-meta").textContent = `${info.channel || "YouTube"} · ${info.itemCount || 0} videos`;
+    $("#pl-count").textContent = `${info.itemCount || 0} videos`;
+    const thumb = $("#pl-thumb");
+    if (info.thumbnail) {
+      thumb.src = info.thumbnail;
+      thumb.hidden = false;
+    } else {
+      thumb.hidden = true;
+    }
+    (info.entries || []).forEach((entry) => {
+      if (entry._selected === undefined) entry._selected = true;
+    });
+    renderPlaylistQualities();
+    renderPlaylistEntries();
+  }
+
+  function renderPlaylistQualities() {
+    const options = buildQualityOptions(null, true).filter((opt) =>
+      ["best", "1080", "720", "480", "mp3", "audio"].includes(opt.value)
+    );
+    if (!options.some((o) => o.value === state.playlistQuality)) {
+      state.playlistQuality = options[options.length - 2]?.value || "mp3";
+    }
+    renderQualityGrid($("#pl-quality-grid"), options, state.playlistQuality, (value) => {
+      state.playlistQuality = value;
+      renderPlaylistQualities();
+    });
+  }
+
+  function renderPlaylistEntries() {
+    if (!state.playlist) return;
+    const q = $("#pl-filter").value.trim().toLowerCase();
+    const entries = (state.playlist.entries || []).filter((entry) => {
+      if (!q) return true;
+      return `${entry.title || ""} ${entry.channel || ""}`.toLowerCase().includes(q);
+    });
+
+    $("#playlist-entries").innerHTML =
+      entries
+        .map(
+          (entry) => `
+        <label class="pl-row">
+          <input type="checkbox" data-pl-idx="${entry.index}" ${entry._selected !== false ? "checked" : ""} />
+          <span class="pl-index">${entry.index}</span>
+          <span class="pl-thumb">${entry.thumbnail ? `<img src="${escapeHtml(entry.thumbnail)}" alt="" loading="lazy" />` : ""}</span>
+          <span class="pl-info">
+            <span class="pl-name">${escapeHtml(entry.title || "Untitled")}</span>
+            <span class="pl-sub">${escapeHtml(entry.channel || "")}</span>
+          </span>
+          <span class="pl-dur">${entry.duration ? fmtDuration(entry.duration) : ""}</span>
+        </label>`
+        )
+        .join("") || `<div class="empty-card" style="border:0">No tracks match this filter.</div>`;
+
+    updatePlaylistCount();
+  }
+
+  function selectedPlaylistEntries() {
+    return (state.playlist?.entries || []).filter((entry) => entry._selected !== false);
+  }
+
+  function updatePlaylistCount() {
+    const count = selectedPlaylistEntries().length;
+    $("#pl-selected-label").textContent = `${count} selected`;
+    const btn = $("#btn-pl-download");
+    btn.textContent = `Download ${count}`;
+    btn.disabled = count === 0;
+  }
+
+  async function loadPlaylist(url) {
+    const out = $("#playlist-feedback");
+    feedback(out, "");
+    const btn = $("#btn-load-playlist");
+    btn.disabled = true;
+    const previous = btn.textContent;
+    btn.textContent = "Loading…";
+    try {
+      const data = await api("/api/inspect", {
+        method: "POST",
+        body: JSON.stringify({ url, mode: "playlist" }),
+      });
+      if (data.info.mediaKind !== "playlist") {
+        throw new Error("That URL is not a playlist. Paste a /playlist?list=… link.");
+      }
+      renderPlaylist(data.info);
+      toast(`Loaded ${data.info.itemCount || 0} videos.`, "success");
+    } catch (err) {
+      feedback(out, err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = previous;
+    }
+  }
+
+  async function downloadPlaylistSelection() {
+    const entries = selectedPlaylistEntries();
+    if (entries.length === 0) return;
+    const btn = $("#btn-pl-download");
+    btn.disabled = true;
+    try {
+      const data = await api("/api/batches", {
+        method: "POST",
+        body: JSON.stringify({
+          urls: entries.map((e) => e.url),
+          title: state.playlist?.title || "Playlist",
+          quality: state.playlistQuality,
+          concurrency: 2,
+          createZip: $("#pl-zip").checked,
+        }),
+      });
+      if (!state.batches.some((b) => b.id === data.batch.id)) state.batches.unshift(data.batch);
+      toast(`Playlist batch queued — ${data.batch.totalCount} item(s).`, "success");
+      setView("batches");
+      renderBatches();
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      updatePlaylistCount();
+    }
+  }
+
+  /* ------------------------------ batches ------------------------------ */
+
+  function renderBatches() {
+    const host = $("#batches-list");
+    if (!host) return;
+    if (state.batches.length === 0) {
+      host.innerHTML = `<div class="empty-card">No batches yet. Use <strong>Bulk &amp; ZIP</strong> or a playlist to queue many downloads at once.</div>`;
+      return;
+    }
+
+    host.innerHTML = state.batches
+      .map((batch) => {
+        const statusCls = `status-${escapeHtml(batch.status)}`;
+        const done = (batch.completedCount || 0) + (batch.failedCount || 0);
+        const running = ["running", "zipping"].includes(batch.status);
+        return `
+        <article class="batch-card card" data-batch-id="${escapeHtml(batch.id)}">
+          <div class="batch-head">
+            <div class="batch-titlewrap">
+              <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+                <span class="status-badge ${statusCls}">${escapeHtml(batch.status)}</span>
+                <h3>${escapeHtml(batch.title || "Batch")}</h3>
+              </div>
+              <div class="batch-stats">
+                <span>${escapeHtml(String(batch.quality || "").toUpperCase())}</span>
+                <span>·</span>
+                <span>${done}/${batch.totalCount}</span>
+                <span>·</span>
+                <span>${batch.progress || 0}%</span>
+                ${batch.failedCount ? `<span style="color:#fca5a5">· ${batch.failedCount} failed</span>` : ""}
+                ${batch.zipSize ? `<span>· ZIP ${fmtBytes(batch.zipSize)}</span>` : ""}
+                <span>· ${relTime(batch.createdAt)}</span>
+              </div>
+            </div>
+            <div class="batch-actions">
+              ${
+                running
+                  ? `<button class="btn btn-quiet btn-sm" data-batch-action="cancel" data-id="${escapeHtml(batch.id)}">Cancel</button>`
+                  : ""
+              }
+              ${
+                batch.zipFilename
+                  ? `<a class="btn btn-accent btn-sm" href="/api/batches/${encodeURIComponent(batch.id)}/zip" download>Download ZIP</a>`
+                  : ""
+              }
+              <button class="btn btn-danger-ghost btn-sm" data-batch-action="delete" data-id="${escapeHtml(batch.id)}">Delete</button>
+            </div>
+          </div>
+          <div class="progress${running ? "" : ""}">
+            <div class="progress-fill" style="width:${batch.progress || 0}%"></div>
+          </div>
+          ${batch.error ? `<p class="error-note" style="margin-top:10px">${escapeHtml(batch.error)}</p>` : ""}
+          <div class="batch-items">
+            ${(batch.items || [])
+              .map(
+                (item) => `
+                <div class="batch-item" title="${escapeHtml(item.error || item.title || item.url)}">
+                  <span class="bi-index">${String(item.index).padStart(2, "0")}</span>
+                  <span class="bi-title">${escapeHtml(item.title || shortLinkLabel(item.url))}</span>
+                  <span class="status-badge status-${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>
+                </div>`
+              )
+              .join("")}
+          </div>
+        </article>`;
+      })
+      .join("");
+  }
+
+  /* ------------------------------ watchers ----------------------------- */
+
+  function renderWatchers() {
+    const host = $("#watchers-list");
+    if (!host) return;
+    if (state.watchers.length === 0) {
+      host.innerHTML = `<div class="empty-card">No auto-watchers yet. Add a channel <code>/live</code> URL and PrismX records automatically when it goes live.</div>`;
+      return;
+    }
+    host.innerHTML = state.watchers
+      .map(
+        (watcher) => `
+        <article class="watcher-card" data-id="${escapeHtml(watcher.id)}">
+          <div class="watcher-main">
+            <div class="watcher-name">
+              <span class="status-badge ${watcher.enabled ? "status-completed" : "status-paused"}">
+                ${watcher.enabled ? "watching" : "paused"}
+              </span>
+              ${escapeHtml(watcher.label || watcher.url)}
+            </div>
+            <span class="watcher-url">${escapeHtml(watcher.url)}</span>
+            <div class="batch-stats">
+              <span>${escapeHtml(watcher.quality)}</span>
+              <span>· every ${watcher.pollIntervalSec}s</span>
+              <span>· checked ${relTime(watcher.lastCheckedAt)}</span>
+              <span>· ${escapeHtml(watcher.lastStatus || "pending")}</span>
+            </div>
+            ${watcher.lastError ? `<p class="error-note">${escapeHtml(watcher.lastError)}</p>` : ""}
+          </div>
+          <div class="batch-actions">
+            <button class="btn btn-quiet btn-sm" data-watcher-action="check" data-id="${escapeHtml(watcher.id)}">Check now</button>
+            <button class="btn btn-quiet btn-sm" data-watcher-action="toggle" data-id="${escapeHtml(watcher.id)}">
+              ${watcher.enabled ? "Pause" : "Resume"}
+            </button>
+            <button class="btn btn-danger-ghost btn-sm" data-watcher-action="delete" data-id="${escapeHtml(watcher.id)}">Delete</button>
+          </div>
+        </article>`
+      )
+      .join("");
+  }
+
+  async function addWatcher(e) {
+    e.preventDefault();
+    const out = $("#watcher-feedback");
+    feedback(out, "");
+    const url = $("#watcher-url").value.trim();
+    if (!url) {
+      feedback(out, "Enter a channel live URL.");
+      return;
+    }
+    try {
+      const data = await api("/api/watchers", {
+        method: "POST",
+        body: JSON.stringify({
+          url,
+          label: $("#watcher-label").value.trim(),
+          quality: $("#watcher-quality").value,
+          pollIntervalSec: Number($("#watcher-interval").value || 45),
+        }),
+      });
+      state.watchers.unshift(data.watcher);
+      $("#watcher-url").value = "";
+      $("#watcher-label").value = "";
+      renderWatchers();
+      toast("Watcher added.", "success");
+    } catch (err) {
+      feedback(out, err.message);
+    }
+  }
+
+  /* -------------------------------- SSE -------------------------------- */
+
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      renderCurrent();
+      if (!$("#selection-bar").hidden) updateSelectionBar();
+    });

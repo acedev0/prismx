@@ -1418,3 +1418,463 @@
       renderCurrent();
       if (!$("#selection-bar").hidden) updateSelectionBar();
     });
+  }
+
+  function connectEvents() {
+    const source = new EventSource("/api/events");
+    source.onopen = () => {
+      const pill = $("#pill-sync");
+      if (pill) pill.innerHTML = `<span class="dot dot-green"></span> live sync`;
+    };
+    source.onerror = () => {
+      const pill = $("#pill-sync");
+      if (pill) pill.innerHTML = `<span class="dot dot-amber"></span> reconnecting`;
+    };
+    source.onmessage = (event) => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const { type, payload } = message || {};
+      if (type === "recording:updated" && payload) {
+        const idx = state.recordings.findIndex((r) => r.id === payload.id);
+        if (idx === -1) state.recordings.unshift(payload);
+        else state.recordings[idx] = payload;
+        scheduleRender();
+        if (state.activeLogId === payload.id && !$("#logs-modal").hidden) {
+          const out = $("#logs-output");
+          out.textContent = (payload.logsTail || []).join("\n") || "No logs yet.";
+          out.scrollTop = out.scrollHeight;
+        }
+        if (["completed", "failed", "stopped"].includes(payload.status)) {
+          refreshHealth();
+        }
+      } else if (type === "recording:deleted" && payload) {
+        state.recordings = state.recordings.filter((r) => r.id !== payload.id);
+        state.selected.delete(payload.id);
+        scheduleRender();
+      } else if (type === "batch:updated" && payload) {
+        const idx = state.batches.findIndex((b) => b.id === payload.id);
+        if (idx === -1) state.batches.unshift(payload);
+        else state.batches[idx] = payload;
+        if (state.view === "batches") scheduleRender();
+        $("#nav-count-batches").textContent = String(state.batches.length);
+      } else if (type === "batch:deleted" && payload) {
+        state.batches = state.batches.filter((b) => b.id !== payload.id);
+        if (state.view === "batches") scheduleRender();
+      } else if (type === "watcher:updated" && payload) {
+        const idx = state.watchers.findIndex((w) => w.id === payload.id);
+        if (idx === -1) state.watchers.unshift(payload);
+        else state.watchers[idx] = payload;
+        if (state.view === "watchers") scheduleRender();
+      } else if (type === "binaries:updated" && payload) {
+        applyBinaries(payload || {});
+        toast("Media engine updated.", "success");
+      }
+    };
+  }
+
+  /* ------------------------------ settings ----------------------------- */
+
+  async function saveCookies() {
+    const content = $("#cookies-input").value.trim();
+    if (!content) {
+      toast("Paste cookies.txt content first.", "error");
+      return;
+    }
+    try {
+      await api("/api/cookies", { method: "POST", body: JSON.stringify({ content }) });
+      $("#cookies-input").value = "";
+      toast("Cookies saved.", "success");
+      refreshSettings();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function clearCookies() {
+    try {
+      await api("/api/cookies", { method: "DELETE" });
+      toast("Cookies removed.", "success");
+      refreshSettings();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function installBinaries() {
+    const btn = $("#btn-install-binaries");
+    btn.disabled = true;
+    btn.textContent = "Installing…";
+    try {
+      await api("/api/system/binaries/install", { method: "POST", body: "{}" });
+      toast("Downloading yt-dlp and ffmpeg into ./bin — this can take a minute.", "success");
+      const timer = setInterval(async () => {
+        try {
+          const status = await api("/api/system/binaries");
+          applyBinaries(status);
+          if (!status.installing) {
+            clearInterval(timer);
+            btn.disabled = false;
+            btn.textContent = "Install / repair";
+            renderBinariesStatus(status);
+            refreshHealth();
+          }
+        } catch {
+          clearInterval(timer);
+          btn.disabled = false;
+          btn.textContent = "Install / repair";
+        }
+      }, 3000);
+    } catch (err) {
+      toast(err.message, "error");
+      btn.disabled = false;
+      btn.textContent = "Install / repair";
+    }
+  }
+
+  async function oauthGetLink() {
+    try {
+      const data = await api("/api/youtube/auth-url?redirectUri=http://localhost");
+      window.open(data.url, "_blank", "noopener");
+      toast("Authorize in the new tab, then paste the redirected URL below.");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function oauthExchange() {
+    const code = $("#oauth-code").value.trim();
+    if (!code) {
+      toast("Paste the redirected URL or authorization code.", "error");
+      return;
+    }
+    try {
+      await api("/api/youtube/exchange", {
+        method: "POST",
+        body: JSON.stringify({ code, redirectUri: "http://localhost" }),
+      });
+      $("#oauth-code").value = "";
+      toast("YouTube connected.", "success");
+      refreshSettings();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function oauthDisconnect() {
+    try {
+      await api("/api/youtube/token", { method: "DELETE" });
+      toast("YouTube disconnected.", "success");
+      refreshSettings();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  /* ------------------------------- events ------------------------------ */
+
+  function bind() {
+    $$("[data-nav]").forEach((el) =>
+      el.addEventListener("click", (event) => {
+        event.preventDefault();
+        setView(el.dataset.nav);
+      })
+    );
+
+    $("#btn-menu")?.addEventListener("click", () =>
+      $("#sidebar").classList.contains("is-open") ? closeSidebar() : openSidebar()
+    );
+    $("#scrim")?.addEventListener("click", closeSidebar);
+
+    $("#btn-top-settings")?.addEventListener("click", () => openModal("settings-modal"));
+    $("#btn-open-settings")?.addEventListener("click", () => openModal("settings-modal"));
+    $$("[data-close]").forEach((btn) =>
+      btn.addEventListener("click", () => closeModal(btn.dataset.close))
+    );
+    $$(".modal").forEach((modal) => {
+      modal.addEventListener("click", (event) => {
+        if (event.target === modal) closeModal(modal.id);
+      });
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeAllModals();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setView("studio");
+        $("#stream-url").focus();
+      }
+    });
+
+    // studio
+    $("#capture-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      startCapture();
+    });
+    $("#btn-inspect").addEventListener("click", () => {
+      const url = $("#stream-url").value.trim();
+      if (!url) {
+        feedback($("#form-feedback"), "Paste a URL to inspect it.");
+        return;
+      }
+      feedback($("#form-feedback"), "");
+      inspect(url);
+    });
+    $("#btn-save-mp3").addEventListener("click", () => {
+      state.studioQuality = "mp3";
+      renderStudioQualities();
+      startCapture({ qualityOverride: "mp3" });
+    });
+
+    let debounce = null;
+    $("#stream-url").addEventListener("input", () => {
+      const value = $("#stream-url").value.trim();
+      clearTimeout(debounce);
+      feedback($("#form-feedback"), "");
+      if (!value) {
+        state.inspected = null;
+        setDetectChip(null);
+        renderInspectPreview(null);
+        renderStudioQualities();
+        return;
+      }
+      const hinted = detectKindFromUrl(value);
+      if (hinted) setDetectChip(hinted);
+      if (/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(value)) {
+        debounce = setTimeout(() => {
+          if ($("#stream-url").value.trim() === value) inspect(value, { silent: true });
+        }, 650);
+      }
+    });
+
+    // bulk
+    $("#bulk-urls").addEventListener("input", syncBulkChips);
+    $("#bulk-urls").addEventListener("paste", () => setTimeout(syncBulkChips, 30));
+    $("#btn-bulk-clear").addEventListener("click", () => {
+      $("#bulk-urls").value = "";
+      syncBulkChips();
+    });
+    $("#btn-bulk-paste").addEventListener("click", async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        const textarea = $("#bulk-urls");
+        textarea.value = textarea.value.trim() ? `${textarea.value.trim()}\n${text}` : text;
+        syncBulkChips();
+      } catch {
+        toast("Clipboard access was blocked — paste manually.", "error");
+      }
+    });
+    $("#bulk-chips").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-remove-link]");
+      if (btn) removeBulkLink(btn.dataset.removeLink);
+    });
+    $("#bulk-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      startBulk();
+    });
+
+    // playlist
+    $("#playlist-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const url = $("#playlist-url").value.trim();
+      if (url) loadPlaylist(url);
+    });
+    $("#pl-filter").addEventListener("input", renderPlaylistEntries);
+    $("#playlist-entries").addEventListener("change", (event) => {
+      const cb = event.target.closest("[data-pl-idx]");
+      if (!cb || !state.playlist) return;
+      const entry = state.playlist.entries.find((e) => e.index === Number(cb.dataset.plIdx));
+      if (entry) entry._selected = cb.checked;
+      updatePlaylistCount();
+    });
+    $("#btn-pl-all").addEventListener("click", () => {
+      state.playlist?.entries.forEach((e) => (e._selected = true));
+      renderPlaylistEntries();
+    });
+    $("#btn-pl-none").addEventListener("click", () => {
+      state.playlist?.entries.forEach((e) => (e._selected = false));
+      renderPlaylistEntries();
+    });
+    $("#btn-pl-download").addEventListener("click", downloadPlaylistSelection);
+
+    // library
+    $("#library-search").addEventListener("input", (event) => {
+      state.query = event.target.value;
+      renderLibrary();
+    });
+    $("#library-filters").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-filter]");
+      if (!btn) return;
+      state.filter = btn.dataset.filter;
+      $$("#library-filters .chip").forEach((chip) =>
+        chip.classList.toggle("is-active", chip === btn)
+      );
+      renderLibrary();
+    });
+    $("#recordings-grid").addEventListener("change", (event) => {
+      const cb = event.target.closest("[data-select-id]");
+      if (!cb) return;
+      if (cb.checked) state.selected.add(cb.dataset.selectId);
+      else state.selected.delete(cb.dataset.selectId);
+      cb.closest(".media-card")?.classList.toggle("is-selected", cb.checked);
+      updateSelectionBar();
+    });
+    $("#recordings-grid").addEventListener("click", (event) => {
+      const play = event.target.closest("[data-play]");
+      if (play) {
+        openPlayer(play.dataset.play);
+        return;
+      }
+      const actionBtn = event.target.closest("[data-action]");
+      if (!actionBtn) return;
+      const id = actionBtn.dataset.id;
+      if (actionBtn.dataset.action === "stop") stopRecording(id);
+      else if (actionBtn.dataset.action === "logs") openLogs(id);
+      else if (actionBtn.dataset.action === "delete") deleteRecording(id);
+      else if (actionBtn.dataset.action === "upload") uploadRecording(id);
+    });
+    $("#recent-grid").addEventListener("click", (event) => {
+      const card = event.target.closest("[data-play]");
+      if (card) openPlayer(card.dataset.play);
+    });
+    $("#active-grid").addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-action]");
+      if (!btn) return;
+      if (btn.dataset.action === "stop") stopRecording(btn.dataset.id);
+      if (btn.dataset.action === "logs") openLogs(btn.dataset.id);
+    });
+    $("#btn-select-completed").addEventListener("click", () => {
+      state.recordings
+        .filter((r) => r.status === "completed" && r.filename)
+        .forEach((r) => state.selected.add(r.id));
+      renderLibrary();
+    });
+    $("#btn-clear-selection").addEventListener("click", () => {
+      state.selected.clear();
+      renderLibrary();
+    });
+    $("#btn-zip-selected").addEventListener("click", zipSelected);
+    $("#btn-delete-selected").addEventListener("click", async () => {
+      const ids = Array.from(state.selected);
+      if (ids.length === 0) return;
+      if (!confirm(`Delete ${ids.length} item(s) and their files from disk?`)) return;
+      for (const id of ids) {
+        try {
+          await api(`/api/recordings/${encodeURIComponent(id)}`, { method: "DELETE" });
+        } catch {
+          /* keep going */
+        }
+      }
+      state.recordings = state.recordings.filter((r) => !state.selected.has(r.id));
+      state.selected.clear();
+      renderLibrary();
+      refreshHealth();
+      toast("Selected items deleted.", "success");
+    });
+
+    // batches
+    $("#batches-list").addEventListener("click", async (event) => {
+      const btn = event.target.closest("[data-batch-action]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      try {
+        if (btn.dataset.batchAction === "cancel") {
+          await api(`/api/batches/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+          toast("Cancelling batch…");
+        } else if (btn.dataset.batchAction === "delete") {
+          if (!confirm("Delete this batch? Files it produced stay in the library.")) return;
+          await api(`/api/batches/${encodeURIComponent(id)}`, { method: "DELETE" });
+          state.batches = state.batches.filter((b) => b.id !== id);
+          renderBatches();
+        }
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    // watchers
+    $("#watcher-form").addEventListener("submit", addWatcher);
+    $("#watchers-list").addEventListener("click", async (event) => {
+      const btn = event.target.closest("[data-watcher-action]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const watcher = state.watchers.find((w) => w.id === id);
+      try {
+        if (btn.dataset.watcherAction === "check") {
+          await api(`/api/watchers/${encodeURIComponent(id)}/check`, { method: "POST" });
+          toast("Checked.");
+        } else if (btn.dataset.watcherAction === "toggle" && watcher) {
+          const data = await api(`/api/watchers/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ enabled: !watcher.enabled }),
+          });
+          Object.assign(watcher, data.watcher);
+          renderWatchers();
+        } else if (btn.dataset.watcherAction === "delete") {
+          if (!confirm("Remove this watcher?")) return;
+          await api(`/api/watchers/${encodeURIComponent(id)}`, { method: "DELETE" });
+          state.watchers = state.watchers.filter((w) => w.id !== id);
+          renderWatchers();
+        }
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    // settings actions
+    $("#btn-save-cookies").addEventListener("click", saveCookies);
+    $("#btn-clear-cookies").addEventListener("click", clearCookies);
+    $("#btn-install-binaries").addEventListener("click", installBinaries);
+    $("#btn-oauth-link").addEventListener("click", oauthGetLink);
+    $("#btn-oauth-exchange").addEventListener("click", oauthExchange);
+    $("#btn-oauth-disconnect").addEventListener("click", oauthDisconnect);
+    $("#cookies-file").addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      $("#cookies-input").value = await file.text();
+    });
+    $("#btn-refresh-logs").addEventListener("click", () => {
+      if (state.activeLogId) loadLogs(state.activeLogId);
+    });
+  }
+
+  function renderBulkQualities() {
+    renderQualityGrid($("#bulk-quality-grid"), QUALITY_PRESETS, state.bulkQuality, (value) => {
+      state.bulkQuality = value;
+      renderBulkQualities();
+    });
+  }
+
+  /* -------------------------------- boot ------------------------------- */
+
+  async function loadInitial() {
+    try {
+      const [recRes, batchRes, watcherRes] = await Promise.all([
+        api("/api/recordings"),
+        api("/api/batches"),
+        api("/api/watchers"),
+      ]);
+      state.recordings = recRes.recordings || [];
+      state.batches = batchRes.batches || [];
+      state.watchers = watcherRes.watchers || [];
+    } catch (err) {
+      toast(`Could not load data: ${err.message}`, "error");
+    }
+    renderStudioQualities();
+    renderBulkQualities();
+    renderPlaylistQualities();
+    renderCurrent();
+    renderBatches();
+    renderWatchers();
+    refreshHealth();
+    setInterval(refreshHealth, 20000);
+    connectEvents();
+  }
+
+  bind();
+  const initialView = (location.hash || "").replace("#", "");
+  setView(VIEW_META[initialView] ? initialView : "studio", { push: false });
+  loadInitial();
+})();

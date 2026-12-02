@@ -1,0 +1,19 @@
+services:
+  prismx:
+    build: .
+    image: prismx:latest
+    container_name: prismx
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8090
+      MAX_BATCH_CONCURRENCY: 2
+      # Optional dashboard protection:
+      # AUTH_USER: admin
+      # AUTH_PASS: change-me
+    volumes:
+      - ./data:/data/data
+      - ./recordings:/data/recordings
+      - ./logs:/data/logs

@@ -1,0 +1,8 @@
+node_modules
+recordings
+data
+logs
+bin
+.env
+.git
+*.log

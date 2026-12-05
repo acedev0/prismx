@@ -1,0 +1,47 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    name: Syntax and package checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Parse every server module
+        run: |
+          set -e
+          for f in src/*.js public/app.js scripts/*.js; do
+            echo "node --check $f"
+            node --check "$f"
+          done
+
+      - name: Bash-install script parses
+        run: bash -n install.sh
+
+      - name: Boot without a media engine and hit the API
+        run: |
+          set -e
+          AUTO_INSTALL_BINARIES=false HOST=127.0.0.1 PORT=8090 node src/server.js &
+          SERVER=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8090/api/health >/tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+          curl -fsS -o /dev/null http://127.0.0.1:8090/
+          kill "$SERVER"

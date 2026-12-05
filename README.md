@@ -86,7 +86,7 @@ Day-two operations: `systemctl restart prismx`, `journalctl -u prismx -f`, state
 ## Interface
 
 <p align="center">
-  <img src="screenshots/prismx-dashboard.png" alt="PrismX dashboard with quality grid and engine status" width="100%">
+  <img src="screenshots/prismx-dashboard.png" alt="PrismX capture dialog after pasting a link: quality grid, file name and download" width="100%">
 </p>
 
 - Resolution cards only show what the video exposes — no dead options

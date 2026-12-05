@@ -495,81 +495,65 @@
     chip.textContent = text;
   }
 
-  function renderInspectPreview(info) {
-    const host = $("#inspect-preview");
-    if (!host) return;
-    if (!info) {
-      host.hidden = true;
-      host.innerHTML = "";
-      return;
+  function setChecking(on) {
+    const box = $("#checking");
+    if (box) box.hidden = !on;
+    const status = $("#link-status");
+    if (status) {
+      status.textContent = on
+        ? "Checking the link…"
+        : "Paste a link — PrismX checks it, then asks what you want.";
     }
-    host.hidden = false;
+  }
 
-    if (info.mediaKind === "playlist") {
-      host.innerHTML = `
-        ${info.thumbnail ? `<img class="inspect-thumb" src="${escapeHtml(info.thumbnail)}" alt="" />` : ""}
-        <div class="inspect-body">
-          <div class="inspect-badges">
-            <span class="badge badge-violet">playlist</span>
-            <span>${escapeHtml(info.itemCount || 0)} videos</span>
-            <span>·</span>
-            <span>${escapeHtml(info.channel || "YouTube")}</span>
-          </div>
-          <h3>${escapeHtml(info.title || "Playlist")}</h3>
-          <div class="inspect-actions">
-            <button class="btn btn-primary btn-sm" type="button" id="btn-open-playlist">Choose videos</button>
-            <button class="btn btn-quiet btn-sm" type="button" id="btn-playlist-bulk">Download all as ZIP</button>
-          </div>
-        </div>`;
-      $("#btn-open-playlist")?.addEventListener("click", () => {
-        setView("playlist");
-        $("#playlist-url").value = info.url || $("#stream-url").value;
-        renderPlaylist(info);
-      });
-      $("#btn-playlist-bulk")?.addEventListener("click", () => {
-        setView("bulk");
-        $("#bulk-urls").value = info.url || $("#stream-url").value;
-        syncBulkChips();
-      });
-      return;
-    }
+  function closeCapture() {
+    const modal = $("#capture-modal");
+    if (modal && !modal.hidden) closeModal("capture-modal");
+  }
 
+  function openCapture(info) {
+    if (!info) return;
     const kind = info.mediaKind || "video";
-    const badgeMap = {
-      live: ["live now", "chip-live"],
-      upcoming: ["upcoming", "chip-upcoming"],
-      short: ["short", "chip-short"],
-      video: [info.wasLive ? "past stream" : "video", "chip-video"],
-    };
-    const [badgeText, badgeCls] = badgeMap[kind] || badgeMap.video;
-    const bits = [];
-    if (info.channel) bits.push(escapeHtml(info.channel));
-    if (info.concurrentViewers != null) bits.push(`${Number(info.concurrentViewers).toLocaleString()} watching`);
-    if (info.duration) bits.push(fmtDuration(info.duration));
-    if (info.width && info.height) bits.push(`${info.width}×${info.height}`);
+    const known = { live: "live now", upcoming: "upcoming", short: "short", video: info.wasLive ? "past stream" : "video" };
+    const chip = $("#cap-chip");
+    if (chip) {
+      chip.textContent = known[kind] || "video";
+      chip.className = `badge ${kind === "live" ? "badge-live" : "badge-violet"}`;
+    }
 
-    host.innerHTML = `
-      ${info.thumbnail ? `<img class="inspect-thumb" src="${escapeHtml(info.thumbnail)}" alt="" />` : ""}
-      <div class="inspect-body">
-        <div class="inspect-badges">
-          <span class="detect-chip ${badgeCls}" style="animation:none">${badgeText}</span>
-          ${bits.map((b) => `<span>${b}</span>`).join("<span>·</span>")}
-        </div>
-        <h3>${escapeHtml(info.title || "Untitled")}</h3>
-        <div class="inspect-actions">
-          ${
-            info.playlistUrl
-              ? `<button class="btn btn-quiet btn-sm" type="button" id="btn-parent-playlist">Part of a playlist →</button>`
-              : ""
-          }
-        </div>
-      </div>`;
+    $("#cap-title").textContent = info.title || "Untitled";
+    const meta = [];
+    if (info.channel) meta.push(escapeHtml(info.channel));
+    if (info.concurrentViewers != null) {
+      meta.push(`${Number(info.concurrentViewers).toLocaleString()} watching`);
+    } else if (info.duration) {
+      meta.push(fmtDuration(info.duration));
+    }
+    if (info.width && info.height) meta.push(`${info.width}×${info.height}`);
+    if (info.uploadDate) meta.push(escapeHtml(String(info.uploadDate).slice(0, 10)));
+    $("#cap-meta").innerHTML = meta.map((bit) => `<span>${bit}</span>`).join("<span>·</span>");
 
-    $("#btn-parent-playlist")?.addEventListener("click", () => {
-      setView("playlist");
-      $("#playlist-url").value = info.playlistUrl;
-      loadPlaylist(info.playlistUrl);
-    });
+    const thumb = $("#cap-thumb");
+    thumb.innerHTML = info.thumbnail ? `<img src="${escapeHtml(info.thumbnail)}" alt="" />` : "";
+
+    const source = $("#cap-source");
+    const href = info.url || $("#stream-url").value.trim();
+    if (source) {
+      source.hidden = !href;
+      if (href) source.href = href;
+    }
+
+    const isLive = kind === "live" || kind === "upcoming";
+    $("#cap-heading").textContent = isLive
+      ? kind === "upcoming" ? "This stream hasn't started yet" : "This stream is live"
+      : kind === "short" ? "Short ready to download" : "Ready to download";
+
+    toggleLiveOnlyOptions(info);
+    state.studioQuality = null;
+    renderStudioQualities();
+    updateCaptureButton();
+    openModal("capture-modal");
+    setTimeout(() => $(".q-card.is-selected")?.focus({ preventScroll: true }), 60);
   }
 
   let inspectTimer = null;
@@ -580,6 +564,7 @@
     const seq = ++inspectSeq;
     state.inspecting = true;
     setDetectChip("loading");
+    setChecking(true);
     try {
       const data = await api("/api/inspect", {
         method: "POST",
@@ -588,33 +573,54 @@
       if (seq !== inspectSeq) return null;
       state.inspected = data.info;
       setDetectChip(data.info.mediaKind);
-      renderInspectPreview(data.info);
       renderStudioQualities();
       updateCaptureButton();
       toggleLiveOnlyOptions(data.info);
-      if (!silent) toast("Inspected — pick a quality and download.", "success");
+      if (data.info.mediaKind === "playlist") {
+        setView("playlist");
+        $("#playlist-url").value = data.info.url || url;
+        renderPlaylist(data.info);
+        if (!silent) toast("Playlist loaded — pick the videos you want.", "success");
+      } else {
+        openCapture(data.info);
+        if (!silent) {
+          toast(
+            data.info.mediaKind === "live" || data.info.mediaKind === "upcoming"
+              ? "Live link detected — choose quality and DVR options."
+              : "Link checked — choose a quality.",
+            "success"
+          );
+        }
+      }
       return data.info;
     } catch (err) {
       if (seq !== inspectSeq) return null;
       state.inspected = null;
       setDetectChip(null);
-      renderInspectPreview(null);
+      closeCapture();
       renderStudioQualities();
       if (!silent) feedback($("#form-feedback"), err.message);
       return null;
     } finally {
-      if (seq === inspectSeq) state.inspecting = false;
+      if (seq === inspectSeq) {
+        state.inspecting = false;
+        setChecking(false);
+      }
     }
   }
 
   function toggleLiveOnlyOptions(info) {
-    const isLive = info && ["live", "upcoming"].includes(info.mediaKind);
+    const isLive = Boolean(info && ["live", "upcoming"].includes(info.mediaKind));
+    const step = $("#cap-live-step");
+    if (step) step.hidden = !isLive;
+    const num = $("#cap-name-num");
+    if (num) num.textContent = isLive ? "3" : "2";
     $("#wrap-from-start")?.classList.toggle("is-dimmed", !isLive);
     $("#wrap-wait-upcoming")?.classList.toggle("is-dimmed", !isLive);
   }
 
   async function startCapture({ qualityOverride = null } = {}) {
-    const url = $("#stream-url").value.trim();
+    const url = ($("#stream-url").value || state.inspected?.url || "").trim();
     const out = $("#form-feedback");
     feedback(out, "");
     if (!url) {
@@ -657,11 +663,11 @@
           : `Download started: ${data.recording.title}`,
         "success"
       );
+      closeCapture();
       $("#stream-url").value = "";
       $("#custom-title").value = "";
       state.inspected = null;
       setDetectChip(null);
-      renderInspectPreview(null);
       renderStudioQualities();
       renderActive();
       renderRecent();
@@ -1613,14 +1619,26 @@
       event.preventDefault();
       startCapture();
     });
-    $("#btn-inspect").addEventListener("click", () => {
+    $("#link-form").addEventListener("submit", (event) => {
+      event.preventDefault();
       const url = $("#stream-url").value.trim();
       if (!url) {
-        feedback($("#form-feedback"), "Paste a URL to inspect it.");
+        feedback($("#form-feedback"), "Paste a YouTube link first.");
         return;
       }
       feedback($("#form-feedback"), "");
       inspect(url);
+    });
+
+    document.addEventListener("paste", (event) => {
+      const el = document.activeElement;
+      if (el && /^(input|textarea)$/i.test(el.tagName)) return;
+      const text = (event.clipboardData?.getData("text") || "").trim();
+      if (!/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(text)) return;
+      event.preventDefault();
+      setView("studio");
+      $("#stream-url").value = text;
+      inspect(text);
     });
     $("#btn-save-mp3").addEventListener("click", () => {
       state.studioQuality = "mp3";
@@ -1636,10 +1654,11 @@
       if (!value) {
         state.inspected = null;
         setDetectChip(null);
-        renderInspectPreview(null);
+        closeCapture();
         renderStudioQualities();
         return;
       }
+      if (state.inspected && !$("#capture-modal").hidden) closeCapture();
       const hinted = detectKindFromUrl(value);
       if (hinted) setDetectChip(hinted);
       if (/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(value)) {

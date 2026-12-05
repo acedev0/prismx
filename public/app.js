@@ -599,7 +599,8 @@
       setDetectChip(null);
       closeCapture();
       renderStudioQualities();
-      if (!silent) feedback($("#form-feedback"), err.message);
+      feedback($("#form-feedback"), err.message);
+      if (!silent) toast("Could not read that link.", "error");
       return null;
     } finally {
       if (seq === inspectSeq) {
